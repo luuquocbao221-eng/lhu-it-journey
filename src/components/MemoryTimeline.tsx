@@ -171,6 +171,8 @@ export function MemoryTimeline({
       setLessonLearned("");
       setMedia([]);
       setShowComposer(false);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Lỗi khi lưu kỷ niệm.");
     } finally {
       setSaving(false);
     }

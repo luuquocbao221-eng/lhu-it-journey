@@ -59,6 +59,10 @@ export async function getJourneyDatabase(includePrivate: boolean): Promise<Journ
 
       // Auto-seed Supabase once on the owner's first authenticated session
       let isSeeded = Boolean(profileRes.data?.data);
+      let roadmapRows = roadmapRes.data;
+      let memoryRows = memoriesRes.data;
+      let projectRows = projectsRes.data;
+
       if (includePrivate && !isSeeded && !profileRes.error && !roadmapRes.error) {
         await Promise.all([
           supabase.from("journey_profile").upsert({
@@ -77,7 +81,8 @@ export async function getJourneyDatabase(includePrivate: boolean): Promise<Journ
               is_core: item.isCore,
               status: item.status,
               created_at: item.createdAt,
-            }))
+            })),
+            { onConflict: "id", ignoreDuplicates: true }
           ),
           supabase.from("memories").upsert(
             INITIAL_SEED_DATA.memories.map((entry) => ({
@@ -94,7 +99,8 @@ export async function getJourneyDatabase(includePrivate: boolean): Promise<Journ
               is_public: entry.isPublic,
               media: entry.media,
               created_at: entry.createdAt,
-            }))
+            })),
+            { onConflict: "id", ignoreDuplicates: true }
           ),
           supabase.from("projects").upsert(
             INITIAL_SEED_DATA.projects.map((project) => ({
@@ -111,10 +117,22 @@ export async function getJourneyDatabase(includePrivate: boolean): Promise<Journ
               highlights: project.highlights,
               is_public: project.isPublic,
               created_at: project.createdAt,
-            }))
+            })),
+            { onConflict: "id", ignoreDuplicates: true }
           ),
         ]);
+        const [reRoadmap, reMemories, reProjects] = await Promise.all([
+          supabase.from("roadmap_items").select("*").order("year").order("semester").order("created_at"),
+          supabase.from("memories").select("*").order("date", { ascending: false }),
+          supabase.from("projects").select("*").order("year", { ascending: false }).order("created_at", { ascending: false }),
+        ]);
+        roadmapRows = reRoadmap.data;
+        memoryRows = reMemories.data;
+        projectRows = reProjects.data;
+        isSeeded = true;
       }
+
+      const hasAnyData = isSeeded || Boolean(memoryRows?.length) || Boolean(roadmapRows?.length);
 
       const scoreMap = new Map<string, number | null>(
         (coursesRes.data ?? []).map((c) => [c.code as string, c.score10 !== null ? Number(c.score10) : null])
@@ -126,8 +144,8 @@ export async function getJourneyDatabase(includePrivate: boolean): Promise<Journ
           score10: scoreMap.has(c.code) ? (scoreMap.get(c.code) ?? null) : null,
         })),
         profile: (profileRes.data?.data as JourneyProfile) || INITIAL_SEED_DATA.profile,
-        roadmap: isSeeded && roadmapRes.data
-          ? roadmapRes.data.map((r) => ({
+        roadmap: hasAnyData && roadmapRows?.length
+          ? roadmapRows.map((r) => ({
               id: r.id,
               year: r.year,
               semester: r.semester,
@@ -139,8 +157,8 @@ export async function getJourneyDatabase(includePrivate: boolean): Promise<Journ
               createdAt: r.created_at,
             }))
           : INITIAL_SEED_DATA.roadmap,
-        memories: isSeeded && memoriesRes.data
-          ? memoriesRes.data.map((m) => ({
+        memories: hasAnyData && memoryRows
+          ? memoryRows.map((m) => ({
               id: m.id,
               title: m.title,
               content: m.content,
@@ -156,8 +174,8 @@ export async function getJourneyDatabase(includePrivate: boolean): Promise<Journ
               createdAt: m.created_at,
             }))
           : INITIAL_SEED_DATA.memories,
-        projects: isSeeded && projectsRes.data
-          ? projectsRes.data.map((p) => ({
+        projects: hasAnyData && projectRows
+          ? projectRows.map((p) => ({
               id: p.id,
               name: p.name,
               tagline: p.tagline,
@@ -173,7 +191,7 @@ export async function getJourneyDatabase(includePrivate: boolean): Promise<Journ
               createdAt: p.created_at,
             }))
           : INITIAL_SEED_DATA.projects,
-        reflections: isSeeded && reflectionsRes.data
+        reflections: hasAnyData && reflectionsRes.data
           ? reflectionsRes.data.map((r) => ({
               id: r.id,
               year: r.year,
@@ -268,7 +286,7 @@ export async function upsertMemory(entry: MemoryEntry): Promise<MemoryEntry> {
   if (isSupabaseConfigured()) {
     const supabase = await createSupabaseServerClient();
     if (supabase) {
-      await supabase.from("memories").upsert({
+      let payload = {
         id: entry.id,
         title: entry.title,
         content: entry.content,
@@ -282,7 +300,17 @@ export async function upsertMemory(entry: MemoryEntry): Promise<MemoryEntry> {
         is_public: entry.isPublic,
         media: entry.media,
         created_at: entry.createdAt,
-      });
+      };
+      let { error } = await supabase.from("memories").upsert(payload);
+      // If linked roadmap item wasn't seeded in DB yet, retry without FK constraint
+      if (error && error.code === "23503" && payload.roadmap_item_id) {
+        payload = { ...payload, roadmap_item_id: null };
+        const retry = await supabase.from("memories").upsert(payload);
+        error = retry.error;
+      }
+      if (error) {
+        throw new Error(`Supabase lỗi (${error.code}): ${error.message}`);
+      }
       return entry;
     }
   }

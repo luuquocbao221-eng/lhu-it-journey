@@ -1,9 +1,9 @@
 -- ============================================================
--- LHU IT Journey — Supabase PostgreSQL Schema & RLS Policies
--- Run this script in Supabase Dashboard > SQL Editor
+-- LHU IT Journey — Supabase PostgreSQL Schema, RLS & Grants
+-- Safe to run multiple times (Idempotent) in Supabase SQL Editor!
 -- ============================================================
 
--- 1. Single-owner profile & KPIs (stored as JSONB for flexibility)
+-- 1. Single-owner profile & KPIs
 create table if not exists public.journey_profile (
   id text primary key default 'owner',
   data jsonb not null,
@@ -23,7 +23,7 @@ create table if not exists public.roadmap_items (
   created_at timestamptz not null default now()
 );
 
--- 3. Memories / Diary with media attachments (images, videos, YouTube/Drive embeds)
+-- 3. Memories / Diary with media attachments
 create table if not exists public.memories (
   id text primary key,
   title text not null,
@@ -76,32 +76,67 @@ create table if not exists public.semester_reflections (
   unique (year, semester)
 );
 
--- Enable Row Level Security (Public read for is_public=true; Authenticated owner full access)
+-- 6. Course scores for the 68-course LHU curriculum
+create table if not exists public.course_scores (
+  code text primary key,
+  score10 numeric(4,2) check (score10 is null or (score10 >= 0 and score10 <= 10)),
+  updated_at timestamptz not null default now()
+);
+
+-- Grant schema & table-level permissions to Supabase API roles (fixes 42501 permission denied)
+grant usage on schema public to anon, authenticated;
+grant select on all tables in schema public to anon, authenticated;
+grant insert, update, delete on all tables in schema public to authenticated;
+alter default privileges in schema public grant select on tables to anon, authenticated;
+alter default privileges in schema public grant insert, update, delete on tables to authenticated;
+
+-- Enable Row Level Security
 alter table public.journey_profile enable row level security;
 alter table public.roadmap_items enable row level security;
 alter table public.memories enable row level security;
 alter table public.projects enable row level security;
 alter table public.semester_reflections enable row level security;
+alter table public.course_scores enable row level security;
 
+-- Recreate RLS policies cleanly
+drop policy if exists "Public read profile" on public.journey_profile;
+drop policy if exists "Auth write profile" on public.journey_profile;
 create policy "Public read profile" on public.journey_profile for select using (true);
 create policy "Auth write profile" on public.journey_profile for all using (auth.role() = 'authenticated');
 
+drop policy if exists "Public read roadmap" on public.roadmap_items;
+drop policy if exists "Auth write roadmap" on public.roadmap_items;
 create policy "Public read roadmap" on public.roadmap_items for select using (true);
 create policy "Auth write roadmap" on public.roadmap_items for all using (auth.role() = 'authenticated');
 
+drop policy if exists "Public read public memories" on public.memories;
+drop policy if exists "Auth write memories" on public.memories;
 create policy "Public read public memories" on public.memories for select using (is_public = true or auth.role() = 'authenticated');
 create policy "Auth write memories" on public.memories for all using (auth.role() = 'authenticated');
 
+drop policy if exists "Public read public projects" on public.projects;
+drop policy if exists "Auth write projects" on public.projects;
 create policy "Public read public projects" on public.projects for select using (is_public = true or auth.role() = 'authenticated');
 create policy "Auth write projects" on public.projects for all using (auth.role() = 'authenticated');
 
+drop policy if exists "Public read public reflections" on public.semester_reflections;
+drop policy if exists "Auth write reflections" on public.semester_reflections;
 create policy "Public read public reflections" on public.semester_reflections for select using (is_public = true or auth.role() = 'authenticated');
 create policy "Auth write reflections" on public.semester_reflections for all using (auth.role() = 'authenticated');
 
--- Storage bucket for photos & short videos (create bucket named 'memories' in Supabase Storage)
+drop policy if exists "Public read course scores" on public.course_scores;
+drop policy if exists "Auth write course scores" on public.course_scores;
+create policy "Public read course scores" on public.course_scores for select using (true);
+create policy "Auth write course scores" on public.course_scores for all using (auth.role() = 'authenticated');
+
+-- Storage bucket for photos & short videos
 insert into storage.buckets (id, name, public)
 values ('memories', 'memories', true)
 on conflict (id) do nothing;
+
+drop policy if exists "Public read memory media" on storage.objects;
+drop policy if exists "Auth upload memory media" on storage.objects;
+drop policy if exists "Auth delete memory media" on storage.objects;
 
 create policy "Public read memory media"
   on storage.objects for select
@@ -114,14 +149,3 @@ create policy "Auth upload memory media"
 create policy "Auth delete memory media"
   on storage.objects for delete
   using (bucket_id = 'memories' and auth.role() = 'authenticated');
-
--- 6. Course scores for the official LHU curriculum (course list itself lives in src/lib/curriculum-data.ts)
-create table if not exists public.course_scores (
-  code text primary key,
-  score10 numeric(4,2) check (score10 is null or (score10 >= 0 and score10 <= 10)),
-  updated_at timestamptz not null default now()
-);
-
-alter table public.course_scores enable row level security;
-create policy "Public read course scores" on public.course_scores for select using (true);
-create policy "Auth write course scores" on public.course_scores for all using (auth.role() = 'authenticated');

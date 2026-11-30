@@ -101,11 +101,15 @@ export function JourneyApp({
   }
 
   async function handleSaveMemory(memory: Partial<MemoryEntry>) {
-    await fetch("/api/memories", {
+    const res = await fetch("/api/memories", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(memory),
     });
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      throw new Error(json.error || "Lưu kỷ niệm thất bại.");
+    }
     await refreshData();
   }
 

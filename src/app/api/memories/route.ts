@@ -29,8 +29,13 @@ export async function POST(req: NextRequest) {
     media: Array.isArray(body.media) ? body.media : [],
     createdAt: body.createdAt || new Date().toISOString(),
   };
-  const saved = await upsertMemory(entry);
-  return NextResponse.json({ memory: saved });
+  try {
+    const saved = await upsertMemory(entry);
+    return NextResponse.json({ memory: saved });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Không thể lưu kỷ niệm lên cơ sở dữ liệu.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
 }
 
 export async function PATCH(req: NextRequest) {
