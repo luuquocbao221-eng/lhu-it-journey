@@ -50,6 +50,7 @@ export function MemoryTimeline({
   const [yearFilter, setYearFilter] = useState<number | "all">("all");
   const [tagFilter, setTagFilter] = useState<string>("all");
   const [showComposer, setShowComposer] = useState(false);
+  const [lightbox, setLightbox] = useState<{ url: string; caption?: string } | null>(null);
 
   // Composer state
   const [title, setTitle] = useState("");
@@ -360,24 +361,45 @@ export function MemoryTimeline({
 
                   {/* Media Gallery */}
                   {mem.media.length > 0 && (
-                    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div
+                      className={`mt-4 grid grid-cols-1 gap-3 ${
+                        mem.media.length > 1 ? "sm:grid-cols-2" : ""
+                      }`}
+                    >
                       {mem.media.map((m) => (
                         <div
                           key={m.id}
-                          className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950"
+                          className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50"
                         >
                           {m.type === "image" && (
-                            <img
-                              src={m.url}
-                              alt={m.caption || mem.title}
-                              className="h-60 w-full object-cover"
-                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightbox({
+                                  url: m.url,
+                                  caption: m.caption || mem.title,
+                                })
+                              }
+                              title="Bấm để xem ảnh phóng to đầy đủ"
+                              className="group relative block w-full cursor-zoom-in bg-slate-100/80"
+                            >
+                              <img
+                                src={m.url}
+                                alt={m.caption || mem.title}
+                                className={`mx-auto w-full object-contain transition group-hover:brightness-[0.98] ${
+                                  mem.media.length === 1 ? "max-h-[560px]" : "max-h-96"
+                                }`}
+                              />
+                              <span className="pointer-events-none absolute bottom-2 right-2 rounded-lg bg-slate-900/70 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 backdrop-blur-xs transition group-hover:opacity-100">
+                                Bấm để phóng to
+                              </span>
+                            </button>
                           )}
                           {m.type === "video" && (
                             <video
                               src={m.url}
                               controls
-                              className="h-60 w-full bg-black object-contain"
+                              className="max-h-[520px] w-full bg-black object-contain"
                             />
                           )}
                           {(m.type === "youtube" || m.type === "gdrive") && (
@@ -386,11 +408,11 @@ export function MemoryTimeline({
                               title={m.caption || mem.title}
                               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                               allowFullScreen
-                              className="h-60 w-full border-0"
+                              className="aspect-video w-full border-0 bg-black"
                             />
                           )}
                           {m.caption && (
-                            <div className="bg-white px-3 py-1.5 text-[11px] text-slate-600">
+                            <div className="border-t border-slate-100 bg-white px-3 py-1.5 text-[11px] text-slate-600">
                               {m.caption}
                             </div>
                           )}
@@ -690,6 +712,45 @@ export function MemoryTimeline({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Fullscreen Image Lightbox */}
+      {lightbox && (
+        <div
+          onClick={() => setLightbox(null)}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/90 p-4 backdrop-blur-xs"
+        >
+          <div className="mb-3 flex w-full max-w-5xl items-center justify-between gap-3 text-white">
+            <p className="truncate text-xs font-medium text-slate-200">
+              {lightbox.caption}
+            </p>
+            <div className="flex shrink-0 items-center gap-2">
+              <a
+                href={lightbox.url}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="rounded-lg bg-white/15 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/25"
+              >
+                Mở ảnh gốc
+              </a>
+              <button
+                type="button"
+                onClick={() => setLightbox(null)}
+                className="rounded-lg bg-white/15 p-1.5 text-white hover:bg-white/25"
+                title="Đóng"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+          </div>
+          <img
+            src={lightbox.url}
+            alt={lightbox.caption || "Ảnh kỷ niệm"}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[85vh] max-w-[95vw] rounded-xl object-contain shadow-2xl"
+          />
         </div>
       )}
     </div>
